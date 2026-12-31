@@ -20,9 +20,13 @@ wheels/
 !/artifacts/colab_l4/
 /artifacts/colab_l4/*
 !/artifacts/colab_l4/orchestrate_l4.py
+!/artifacts/colab_l4/checkpoints.py
 outputs/
 runs/
-web/model/
+/web/model/*
+!/web/model/config.json
+!/web/model/detector.onnx
+!/web/model/detector-o2m.onnx
 
 # Editors and tooling
 .vscode/

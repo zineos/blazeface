@@ -1,0 +1,270 @@
+{
+  "architectures": [
+    "RepBlazeDetector"
+  ],
+  "artifacts": {
+    "onnx_fp16_bytes": 1259061,
+    "onnx_fp32_bytes": 2507634,
+    "safetensors_fp16_bytes": 1257916
+  },
+  "c3_channels": 40,
+  "c4_channels": 64,
+  "c5_channels": 80,
+  "calibration_head": "o2m",
+  "deploy_params": 624290,
+  "head_cls_channels": 32,
+  "head_cls_depth": 2,
+  "head_reg_channels": 32,
+  "head_reg_depth": 2,
+  "input_height": 640,
+  "input_width": 640,
+  "metrics": {
+    "aflw2000_3d": {
+      "o2m_nms": {
+        "angle_eligible_images": 1965,
+        "empirical_cov_4px": 0.23081328751431845,
+        "euler_mae_deg": 7.118647194443443,
+        "geodesic_mae_deg": 12.252592752634921,
+        "images_evaluated": 1988,
+        "matched_eligible_images": 1962,
+        "matched_images": 1985,
+        "mean_scale_px": 7.501047561126632,
+        "pitch_mae_deg": 9.200140903823037,
+        "predicted_cov_4px": 0.35527871416436785,
+        "recall_rate": 0.9984909456740443,
+        "roll_mae_deg": 5.991506272496379,
+        "total_images": 1988,
+        "yaw_bucket_euler_mae_deg": {
+          "0_30": 5.109045917869823,
+          "30_60": 7.595931302585154,
+          "60_99": 15.997748506999391
+        },
+        "yaw_mae_deg": 6.164294407010909
+      },
+      "o2o_nms": {
+        "angle_eligible_images": 1965,
+        "empirical_cov_4px": 0.25315729047072333,
+        "euler_mae_deg": 6.277280944537821,
+        "geodesic_mae_deg": 10.732930064674523,
+        "images_evaluated": 1988,
+        "matched_eligible_images": 1957,
+        "matched_images": 1978,
+        "mean_scale_px": 5.957537148972734,
+        "pitch_mae_deg": 8.32018079227992,
+        "predicted_cov_4px": 0.379642800968384,
+        "recall_rate": 0.9949698189134809,
+        "roll_mae_deg": 5.22230221914547,
+        "total_images": 1988,
+        "yaw_bucket_euler_mae_deg": {
+          "0_30": 4.666467739282857,
+          "30_60": 6.596972239446055,
+          "60_99": 13.6131882046793
+        },
+        "yaw_mae_deg": 5.28935982218807
+      },
+      "o2o_nms_free": {
+        "angle_eligible_images": 1965,
+        "empirical_cov_4px": 0.20444903107441806,
+        "euler_mae_deg": 7.078211185776687,
+        "geodesic_mae_deg": 11.910079787287962,
+        "images_evaluated": 1988,
+        "matched_eligible_images": 1960,
+        "matched_images": 1982,
+        "mean_scale_px": 7.108867572186332,
+        "pitch_mae_deg": 9.11095706455568,
+        "predicted_cov_4px": 0.30682251073641487,
+        "recall_rate": 0.9969818913480886,
+        "roll_mae_deg": 5.947058497160193,
+        "total_images": 1988,
+        "yaw_bucket_euler_mae_deg": {
+          "0_30": 5.226956922385744,
+          "30_60": 7.601999798301222,
+          "60_99": 15.201654703502934
+        },
+        "yaw_mae_deg": 6.176617995614186
+      }
+    },
+    "curriculum": "apex_620k_e2",
+    "fixed_640_protocol": {
+      "artifact": "o2m/onnx/detector-fp16.onnx",
+      "input_size": 640,
+      "passes": 1,
+      "quality_calibration": {
+        "coefficients": [
+          -2.1928799101480885,
+          1.3987679312894274,
+          0.55,
+          0.55,
+          0.0,
+          0.12223673765994465
+        ],
+        "flags": 7,
+        "vote_iou_threshold": 0.55
+      },
+      "sha256": "8b46f45e41eb453681fed2d551bf89a93be6ee04a48e93569f6d7df80c805c06",
+      "tta": false
+    },
+    "gpu_capability": [
+      8,
+      9
+    ],
+    "gpu_fp16_forward_ms": 5.526,
+    "gpu_fp16_fps": 181.0,
+    "gpu_name": "NVIDIA L4",
+    "megart_cuda": {
+      "available": true,
+      "compiled": true,
+      "gpu_capability": [
+        8,
+        9
+      ],
+      "l2_arena_bytes": 13196800,
+      "max_abs_diff_vs_pytorch_fp16": 0.04004,
+      "megart_cuda_fps": 298.5,
+      "megart_cuda_ms": 3.35,
+      "memory_ledger": {
+        "allocated_bytes": 24966144,
+        "live_storage_bytes": 1260416,
+        "native_workspace_bytes": 1006656,
+        "reserved_bytes": 52428800
+      },
+      "num_stages": 1,
+      "num_tasks": 7744,
+      "relative_l2_vs_pytorch_fp16": 0.0020002510864287615,
+      "spill_hbm_bytes": 0,
+      "target": "megart_cuda_sm89",
+      "timing_scope": "run_raw including host transfers and validation"
+    },
+    "memory_ledger": {
+      "allocated_bytes": 24966144,
+      "live_storage_bytes": 1248580,
+      "native_workspace_bytes": 3485465,
+      "reserved_bytes": 591396864
+    },
+    "ort_cpu_plus_native_64b_decode_ms": 31.821,
+    "pose_eval_images": 1988,
+    "pose_geodesic_mae_deg": 12.253,
+    "pose_mae_deg": 7.119,
+    "pose_nms_free_euler_mae_deg": 7.078,
+    "pose_pitch_mae_deg": 9.2,
+    "pose_recall": 0.9985,
+    "pose_roll_mae_deg": 5.992,
+    "pose_yaw_mae_deg": 6.164,
+    "profile": "omni",
+    "quality_calibration_source": "wider_train",
+    "rle_empirical_cov_4px": 0.2308,
+    "rle_mean_scale_px": 7.501,
+    "rle_predicted_cov_4px": 0.3553,
+    "single_pass_easy_target_met": true,
+    "single_pass_targets_met": true,
+    "stage_a2_epochs": 54,
+    "stage_a_epochs": 224,
+    "stage_b_epochs": 60,
+    "tier": "apex",
+    "wider_dynamic": {
+      "o2m_nms": {
+        "easy_ap": 0.8938194195412916,
+        "hard_ap": 0.7711319680480477,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 37.70951328827189,
+        "medium_ap": 0.8711046904767715,
+        "nms_free": false,
+        "output_overflow_total": 142273,
+        "workspace_overflow_total": 0
+      },
+      "o2o_nms": {
+        "easy_ap": 0.8103264325284993,
+        "hard_ap": 0.7834295953256918,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 21.150653489461117,
+        "medium_ap": 0.8145009693818586,
+        "nms_free": false,
+        "output_overflow_total": 221771,
+        "workspace_overflow_total": 0
+      },
+      "o2o_nms_free": {
+        "easy_ap": 0.7910937781874713,
+        "hard_ap": 0.7474424141895895,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 20.45409130625323,
+        "medium_ap": 0.789639620400134,
+        "nms_free": true,
+        "output_overflow_total": 896961,
+        "workspace_overflow_total": 0
+      }
+    },
+    "wider_easy_ap": 0.9089,
+    "wider_eval_images": 3226,
+    "wider_fixed_640": {
+      "o2m_nms": {
+        "easy_ap": 0.9089391344842095,
+        "hard_ap": 0.7095076717719778,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 31.821095558586194,
+        "medium_ap": 0.8736577358012465,
+        "nms_free": false,
+        "output_overflow_total": 0,
+        "workspace_overflow_total": 0
+      },
+      "o2o_nms": {
+        "easy_ap": 0.8396165031391984,
+        "hard_ap": 0.7312014493664243,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 28.688513749535485,
+        "medium_ap": 0.8310881160512156,
+        "nms_free": false,
+        "output_overflow_total": 0,
+        "workspace_overflow_total": 0
+      },
+      "o2o_nms_free": {
+        "easy_ap": 0.8277786507770633,
+        "hard_ap": 0.7063156373995977,
+        "images_evaluated": 3226,
+        "mean_latency_ms": 29.91622169559367,
+        "medium_ap": 0.8169158307958676,
+        "nms_free": true,
+        "output_overflow_total": 0,
+        "workspace_overflow_total": 0
+      }
+    },
+    "wider_hard_ap": 0.7095,
+    "wider_medium_ap": 0.8737,
+    "wider_nms_free_easy_ap": 0.8278,
+    "wider_nms_free_hard_ap": 0.7063,
+    "wider_nms_free_medium_ap": 0.8169
+  },
+  "model_type": "blazeface",
+  "neck_channels": 48,
+  "o2o_capable": true,
+  "packed_head_spec": {
+    "fields_per_cell": 32,
+    "grid_height": 40,
+    "grid_width": 40,
+    "p3_channel_offset": 0,
+    "p4_channel_offset": 128,
+    "p5_channel_offset": 160,
+    "schema_version": 2,
+    "total_channels": 192
+  },
+  "perception_channels": 12,
+  "profile": "omni",
+  "quality_calibration": {
+    "coefficients": [
+      -2.1928799101480885,
+      1.3987679312894274,
+      0.55,
+      0.55,
+      0.0,
+      0.12223673765994465
+    ],
+    "flags": 7,
+    "vote_iou_threshold": 0.55
+  },
+  "rotation_convention": "apparent_ray_aligned",
+  "schema_version": 2,
+  "stage3_depth": 5,
+  "stage4_depth": 3,
+  "stage5_depth": 3,
+  "stem_channels": 24,
+  "tier": "apex"
+}

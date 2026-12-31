@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "blazeface"
+version = "3.0.0"
+description = "Hardware-aware sub-1MB Omni-32 face perception engine (2D box, 5pt landmarks, Laplace RLE uncertainty, occlusion visibility, 6D SO(3) 3D head pose, blur) with C11 64B/128B ABI, MegaRT compilation, and WebGPU deployment."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+authors = [{ name = "Qiguang Deng", email = "neos2016@gmail.com" }]
+dependencies = [
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+torch = [
+    "torch>=2.4",
+    "safetensors>=0.4",
+]
+train = [
+    "torch>=2.4",
+    "safetensors>=0.4",
+    "pillow>=10.0",
+    "scipy>=1.11",
+]
+onnx = [
+    "onnx>=1.16",
+    "onnxruntime>=1.18",
+]
+hub = [
+    "safetensors>=0.4",
+    "huggingface_hub>=0.24",
+]
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["blazeface*", "workloads*", "benchmarks*"]

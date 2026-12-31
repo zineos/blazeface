@@ -1,194 +1,66 @@
-# Blazeface
-## 实现功能
- - Blazeface的训练/测试/评估/ncnn C++推理
- - Face-Detector-1MB slim和RFB版本的训练/测试/评估/ncnn C++推理
- - 人脸5个关键点检测
- - 支持onnx导出
- - 网络parameter和flop计算
+# BlazeFace Omni-32 (`v3.0`)
 
-# 网页版demo
-*  run in web browser! 👉 https://github.com/zineos/ncnn-webassembly-blazeface
-# 带有关键点检测的超轻量级人脸检测器（小于1MB）
+[**Live WebGPU Demo**](https://zineos.github.io/blazeface/) · [**Hugging Face Weights**](https://huggingface.co/neos2008/blazeface-omni) · [**Release `v3.0.0`**](https://github.com/zineos/blazeface/releases/tag/v3.0.0) · [**RFC-0001**](docs/rfcs/0001-blazeface-v2.md)
 
-提供了一系列适合移动端部署包含关键的人脸检测器: 在[Face-Detector-1MB](https://github.com/biubug6/Face-Detector-1MB-with-landmark)基础上实现了Blazeface 并添加了关键点检测和ncnn C++部署功能.
+<p align="center"><img src="docs/assets/showcase_omni32_hero.png" alt="BlazeFace v3.0 Omni-32 Showcase" width="100%"/></p>
 
-<p align="center"><img src="docs/img/test1.jpg"\></p>
+Ultra-lightweight single-pass **3D face perception engine** co-designed for persistent GPU megakernels (`MegaRT`), Apple Neural Engine, and browser `WebGPU`. From one packed tensor `[1, 192, H/16, W/16]`, a zero-malloc `128-byte` C11/C++17 decoder outputs **2D boxes, 5 landmarks with 2D Laplace RLE `1σ` uncertainty & occlusion visibility, `6D SO(3)` 3D head pose, and blur** — with native **`O2O NMS-Free`** decoding.
 
-## 测试的运行环境
-- Ubuntu20.04
-- Python3.8.5
-- Pytorch1.7
-- CUDA11.2 + CUDNN8
+---
 
-## 精度
-### Widerface测试
+## Comparison with Lightweight SOTA (`WIDER FACE val` & `AFLW2000-3D`)
 
- - 在wider face val精度（单尺度输入分辨率：**320*240**）
- 
- 方法|Easy|Medium|Hard
-------|--------|----------|--------
-libfacedetection v1（caffe）|0.65 |0.5       |0.233
-libfacedetection v2（caffe）|0.714 |0.585       |0.306
-version-slim(原版)|0.765     |0.662       |0.385
-version-RFB(原版)|0.784     |0.688       |0.418
-version-slim(our)|0.795     |0.683       |0.34.5
-version-RFB(our)|**0.814**     |0.710       |0.363
-Retinaface-Mobilenet-0.25(our)  |0.811|0.697|0.376
-Blazeface  |0.782  |**0.715**  |**0.394**
+| Model | Params | Artifact Size | WIDER `640×640` (`Easy / Med / Hard`) | WIDER Native `Hard` | `AFLW2000-3D` MAE | Single-Pass Outputs | `NMS-Free` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :--- | :---: |
+| RetinaFace-MN0.25 | `0.44M` | `1.7 MB` (FP32) | `87.78 / 81.16 / 47.32` | `73.82` | — | Box + 5pt | No |
+| YuNet (OpenCV Zoo) | `0.08M` | `338 KB` (FP32) | `83.40 / 82.40 / 70.80` | `75.03` | — | Box + 5pt | No |
+| SCRFD-500M | `0.57M` | `2.5 MB` (FP32) | `90.57 / 88.12 / 68.51` | — | — | Box only | No |
+| SCRFD-500M-KPS | `0.57M` | `2.5 MB` (FP32) | `90.97 / 88.44 / 69.49` | — | — | Box + 5pt | No |
+| HopeNet *(crop-only 3D pose)* | `23.9M` | `95 MB` (FP32) | — | — | `6.15°` *(GT crop)* | 3D Pose only | — |
+| **`Omni-32-Nano` (Ours)** | **`0.23M`** | **`483 KB` (FP16)** / `949 KB` (FP32) | `82.06 / 79.63 / 66.16` | `73.03` | **`6.23°`** *(full frame)* | **Box + 5pt + RLE `1σ` + Vis + 3D Pose + Blur** | **Yes** (`60.47` Hard) |
+| **`Omni-32-Apex` (Ours)** | **`0.62M`** | **`1.26 MB` (FP16)** / `2.51 MB` (FP32) | **`90.89 / 87.37 / 70.95`** | **`78.34`** | **`6.28°`** *(full frame)* | **Box + 5pt + RLE `1σ` + Vis + 3D Pose + Blur** | **Yes** (`70.63` Hard) |
 
-- 在wider face val精度（单尺度输入分辨率：**640*480**） 
+- **Hardware Throughput (`640×640`, live `NVIDIA L4` `MegaRT CUDA_SM89` single-stage persistent kernel, `0` HBM spill)**: **`1.98 ms` (`504.6 FPS`)** on `Omni-32-Nano` · **`3.35 ms` (`298.5 FPS`)** on `Omni-32-Apex` · **`130 FPS`** live in Chrome WebGPU.
+- **Zero-Leakage 3D Pose**: `AFLW2000-3D` (`1,988` total / `1,965` eligible, `0%` train overlap) is evaluated end-to-end on uncropped images without external face detectors.
 
-方法|Easy|Medium|Hard 
-------|--------|----------|--------
-libfacedetection v1（caffe）|0.741 |0.683       |0.421
-libfacedetection v2（caffe）|0.773 |0.718       |0.485
-version-slim(原版)|0.757     |0.721       |0.511
-version-RFB(原版)|0.851     |0.81       |0.541
-version-slim(our)|0.850     |0.808       |0.595
-version-RFB(our)|0.865    |0.828       |0.622
-Retinaface-Mobilenet-0.25(our)  |0.873|**0.836**|0.638
-Blazeface |**0.877**|0.816 |**0.639**
+---
 
-ps: 测试的时候,长边为320 或者 640 ,图像等比例缩放.
+## Core Highlights
 
-## Parameter and flop
+- **32-Channel All-in-One Perception (`128B` C11 ABI)**: Replaces a 2-stage `Detector + 3D Pose / Quality` cascade (`20–100 MB`) with one sub-1.3 MB / sub-500 KB graph and zero runtime heap allocation (`bf_perception_t`).
+- **Hall-Adaptive `O2O NMS-Free` & `O2M` Dual Export**: Folded standalone graphs run either pure `NMS-Free` (`70.63%` WIDER Hard @ `640×640`) or quality-calibrated `O2M` (`90.89%` Easy / `78.34%` Native Hard).
+- **L2-Resident Persistent Megakernel Co-Design**: Shared Split Selector keeps the full `640×640` activation working set inside L2 SRAM (`spill_hbm_bytes = 0`) across `MegaRT` (`CUDA_SM89` / `16-Core ANE`), `ONNX Runtime`, and `WebGPU`.
 
-方法|parameter(M)|flop(M) 
-------|--------|----------
-version-slim(our)|0.343     |98.793
-version-RFB(our)|0.359    |118.435
-Retinaface-Mobilenet-0.25(our)  |0.426|193.921
-Blazeface |**0.175**| 228.134
+---
 
-ps: 320*240作为输入
+## Quickstart
 
-## inference speed benmark
+```bash
+# 1. Build C11/C++17 zero-malloc decoder & install Python package
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+pip install -e .
 
-方法|inference(ms)|nms(ms) 
-------|--------|----------
-version-slim(our)|3.3    |20
-version-RFB(our)|4.3    |21
-Retinaface-Mobilenet-0.25(our)  |4.6|20
-Blazeface |4.3|22
-
-ps: 长边为 640 作为输入, 图像等比例缩放, 使用gpu为3090, 使用test.py测试
-
-### Model size comparison
-- Comparison of several open source lightweight face detection models:
-
-Model|model file size（MB）
-------|--------
-libfacedetection v1（caffe）| 2.58
-libfacedetection v2（caffe）| 3.34
-Official Retinaface-Mobilenet-0.25 (Mxnet) | 1.68
-version-slim| 1.04
-version-RFB| 1.11
-Blazeface | **0.78**
-
-
-### Contents
-- [Installation](#installation)
-- [Training](#training)
-- [Evaluation](#evaluation)
-- [C++_inference _ncnn](#c++_inference_ncnn)
-- [References](#references)
-
-## Installation
-##### Clone and install
-1. git clone https://github.com/zineos/Blazeface.git
-
-2. Pytorch version 1.7.0+ and torchvision 0.6.0+ are needed.
-
-3. Codes are based on Python 3
-
-##### Data
-1. The dataset directory as follows:
-
-```Shell
-  ./data/widerface/
-    train/
-      images/
-      label.txt
-    val/
-      images/
-      wider_val.txt
-```
-ps: wider_val.txt only include val file names but not label information.
-
-2. We provide the organized dataset we used as in the above directory structure.
-
-Link: from [google cloud](https://drive.google.com/open?id=11UGV3nbVv1x9IC--_tK3Uxf7hA6rlbsS) or [baidu cloud](https://pan.baidu.com/s/1jIp9t30oYivrAvrgUgIoLQ) Password: ruck
-
-## Training
-
-1. Before training, you can check network configuration (e.g. batch_size, min_sizes and steps etc..) in ``config/config.py and tool/train.py``.
-
-2. Train the model using WIDER FACE:
-  ```Shell
-  CUDA_VISIBLE_DEVICES=0 python train.py --network Blaze
-  ```
-
-If you don't want to train, we also provide a trained model on ./weights
-  ```Shell
-  Blaze_Final_640.pth
-  ```
-## Evaluation
-### Evaluation widerface val
-1. Generate txt file
-```Shell
-cd blazeface/evaluator
-python test_widerface.py --trained_model weight_file --network Blaze
-```
-2. Evaluate txt results. Demo come from [Here](https://github.com/wondervictor/WiderFace-Evaluation)
-```Shell
-cd ./widerface_evaluate
-python setup.py build_ext --inplace
-python evaluation.py
-```
-3. You can also use widerface official Matlab evaluate demo in [Here](http://mmlab.ie.cuhk.edu.hk/projects/WIDERFace/WiderFace_Results.html)
-
-## C++_inference _ncnn
-1. Generate onnx file
-```Shell
-cd tools
-python export.py --trained_model weight_file --network Blaze
-```
-2. Onnx file change to ncnn(*.param and *.param)
-```Shell
-cd ./demo_ncnn/model
-python3 -m onnxsim blazeface.onnx blazeface_sim.onnx
-./demo_ncnn/tools/onnx2ncnn blazeface_sim.onn blazeface.param blazeface.bin
-```
-3. Build Project(set opencv path in CmakeList.txt)
-```Shell
-mkdir build
-cd build
-cmake ..
-make -j4
-```
-5. run
-```Shell
-./FaceDetector *.jpg
+# 2. Run local zero-server WebGPU 3D Pose & RLE live demo
+python -m http.server -d web 8080
 ```
 
-We also provide the converted file in ".demo_ncnn/model".
-```Shell
-blazeface.param
-blazeface.bin
+```python
+from contextlib import closing
+import numpy as np
+from blazeface import DecodeConfig, Session
+
+image_rgb = np.zeros((720, 1280, 3), dtype=np.uint8)
+with closing(
+    Session.from_onnx("web/model/detector.onnx", decode_config=DecodeConfig(nms_free=True))
+) as session:
+    perceptions = session.perceive_rgb(image_rgb)
 ```
 
+---
 
-## References
-- [FaceBoxes](https://github.com/zisianw/FaceBoxes.PyTorch)
-- [Retinaface (mxnet)](https://github.com/deepinsight/insightface/tree/master/RetinaFace)
-- [Retinaface (pytorch)](https://github.com/biubug6/Pytorch_Retinaface)
-- [Ultra-Light-Fast-Generic-Face-Detector-1MB](https://github.com/Linzaer/Ultra-Light-Fast-Generic-Face-Detector-1MB)
-- [Face-Detector-1MB](https://github.com/biubug6/Face-Detector-1MB-with-landmark)
-```
-@article{bazarevsky2019blazeface,
-  title={Blazeface: Sub-millisecond neural face detection on mobile gpus},
-  author={Bazarevsky, Valentin and Kartynnik, Yury and Vakunov, Andrey and Raveendran, Karthik and Grundmann, Matthias},
-  journal={arXiv preprint arXiv:1907.05047},
-  year={2019}
-}
-```
+## Repository Layout & License
+
+- `include/blazeface/abi/schema.h` & `csrc/decode_and_nms.cc` — C11 `64B`/`128B` ABI, inverse packer, & FP64 Gram-Schmidt `SO(3)`.
+- `src/blazeface/` — Model-agnostic runtime, ONNX/safetensors folding exporter, & `MegaRT` bridge (`0` Tarjan SCC).
+- `workloads/` & `web/` — `Omni-32` training/distillation/evaluation suite & standalone WebGPU/WASM client.
+- **License**: Engine, C11 ABI, compiler backend, and WebGPU client are [Apache-2.0](LICENSE); pretrained weights (`WIDER FACE`, `300W-LP`, `WFLW`) follow upstream non-commercial research dataset terms. Legacy 2021 `v1.0` (`PyTorch 1.7 + NCNN`) is archived at tag [`v1.0-legacy-2021`](https://github.com/zineos/blazeface/tree/v1.0-legacy-2021).

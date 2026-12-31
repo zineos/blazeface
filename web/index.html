@@ -1,0 +1,1002 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlazeFace Omni-32 — Zero-Server WebGPU + WASM 3D Pose & Perception Engine</title>
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.webgpu.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --panel: #131a27;
+      --accent: #38bdf8;
+      --ok: #34d399;
+      --warn: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .container { max-width: 1140px; margin: 0 auto; }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .badge {
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 600;
+    }
+    .nav-links {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .nav-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.82rem;
+      padding: 4px 10px;
+      border: 1px solid #334155;
+      border-radius: 999px;
+    }
+    .nav-link:hover {
+      color: var(--text);
+      border-color: var(--accent);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      padding: 14px 16px;
+      background: var(--panel);
+      border-radius: 12px;
+      margin-bottom: 16px;
+    }
+    button, label.btn {
+      background: #1e293b;
+      color: var(--text);
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    button.primary { background: #0284c7; border-color: #38bdf8; font-weight: 600; }
+    input[type="file"] { display: none; }
+    .toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    .stats {
+      margin-left: auto;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.82rem;
+      color: var(--ok);
+    }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-bottom: 12px;
+    }
+    .stage {
+      position: relative;
+      background: #06090f;
+      border: 1px solid #1e293b;
+      border-radius: 12px;
+      overflow: hidden;
+      min-height: 440px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    canvas { max-width: 100%; height: auto; display: block; }
+    video { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>BlazeFace Omni-32 — 3D Pose, RLE Uncertainty &amp; Occlusion</h1>
+      <div class="nav-links">
+        <a class="nav-link" href="https://github.com/zineos/blazeface" target="_blank" rel="noopener">GitHub</a>
+        <a class="nav-link" href="https://huggingface.co/neos2008/blazeface-omni" target="_blank" rel="noopener">Hugging Face</a>
+        <span class="badge" id="epBadge">Initializing WebGPU / WASM...</span>
+      </div>
+    </header>
+
+    <div class="controls">
+      <button class="primary" id="samplePoseBtn">Sample: 3D Pose</button>
+      <button id="sampleCrowdBtn">Sample: Crowd</button>
+      <button id="camBtn">Start Webcam</button>
+      <label class="btn" for="imgInput">Upload Image</label>
+      <input type="file" id="imgInput" accept="image/*" />
+      <button id="branchBtn" hidden>Load O2M</button>
+      <label class="btn" for="modelInput">Load Custom .onnx</label>
+      <input type="file" id="modelInput" accept=".onnx" />
+      <label class="toggle">
+        Conf:
+        <input type="range" id="confSlider" min="0.10" max="0.90" step="0.05" value="0.35" />
+        <span id="confVal">0.35</span>
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="nmsFreeChk" />
+        NMS-Free
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="axesChk" checked />
+        3D Pose Axes + RLE Halos
+      </label>
+      <div class="stats" id="statsBox">Model: ./model/detector.onnx</div>
+    </div>
+
+    <div class="legend">
+      <span>3D Pose Triad: <strong style="color:#ef4444">X Right</strong> / <strong style="color:#22c55e">Y Down</strong> / <strong style="color:#38bdf8">Z Forward (Nose)</strong></span>
+      <span>Landmarks: <strong>Solid = Visible (vis &ge; 0.5)</strong> | <strong>Dashed Ring = Occluded (vis &lt; 0.5)</strong> | <strong>Translucent Halo = RLE uncertainty</strong></span>
+      <span id="previewNote" hidden>Nano preview · Visibility and blur predictions are unreliable in this checkpoint.</span>
+    </div>
+
+    <div class="stage">
+      <video id="webcam" playsinline muted></video>
+      <canvas id="viewCanvas" width="840" height="520"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // Exact JavaScript / TypedArray mirror of include/blazeface/abi/schema.h & csrc/decode_and_nms.cc
+    const INPUT_SIZE = 640;
+    const GRID_SIZE = INPUT_SIZE / 16; // 40
+    const PAD_VALUE = 114;
+    const TOP_K_PRE_NMS = 4096;
+    const MAX_DETECTIONS = 2048;
+    const KPS_COLORS = ["#ef4444", "#facc15", "#e879f9", "#22c55e", "#38bdf8"];
+
+    let session = null;
+    let activeProvider = "wasm";
+    let activeChannels = 192;
+    let activeO2oCapable = false;
+    let activeQuality = null;
+    let streaming = false;
+    let lastImageSource = null;
+    let sourceRequest = 0;
+    let modelRequest = 0;
+    let modelLoading = false;
+    let activeFramePromise = null;
+
+    const preCanvas = document.createElement("canvas");
+    preCanvas.width = INPUT_SIZE;
+    preCanvas.height = INPUT_SIZE;
+    const preCtx = preCanvas.getContext("2d", { willReadFrequently: true });
+    const inputBuffer = new Float32Array(1 * 3 * INPUT_SIZE * INPUT_SIZE);
+
+    function sigmoid(x) {
+      return x >= 0 ? 1 / (1 + Math.exp(-Math.min(x, 80))) : Math.exp(Math.max(x, -80)) / (1 + Math.exp(Math.max(x, -80)));
+    }
+
+    // Exact FP64 (JS Number) Gram-Schmidt orthogonalization matching C++17 DecodeRot6dToQuaternion
+    function decodeRot6dToAxesAndQuat(r6) {
+      for (let i = 0; i < 6; i++) {
+        if (!Number.isFinite(r6[i])) {
+          return { valid: false, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1], quat: [0, 0, 0, 1] };
+        }
+      }
+      const ax = r6[0], ay = r6[1], az = r6[2];
+      const bx = r6[3], by = r6[4], bz = r6[5];
+      const na = Math.hypot(ax, ay, az);
+      const nb = Math.hypot(bx, by, bz);
+      if (!(na >= 1e-6 && nb >= 1e-6)) {
+        return { valid: false, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1], quat: [0, 0, 0, 1] };
+      }
+      const ux = ax / na, uy = ay / na, uz = az / na;
+      const hx = bx / nb, hy = by / nb, hz = bz / nb;
+      const dotUh = ux * hx + uy * hy + uz * hz;
+      const tx = hx - dotUh * ux, ty = hy - dotUh * uy, tz = hz - dotUh * uz;
+      const nt = Math.hypot(tx, ty, tz);
+      if (!(nt >= 1e-4)) {
+        return { valid: false, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1], quat: [0, 0, 0, 1] };
+      }
+      const cx = uy * tz - uz * ty;
+      const cy = uz * tx - ux * tz;
+      const cz = ux * ty - uy * tx;
+      const nc = Math.hypot(cx, cy, cz);
+      if (!(nc >= 1e-12)) {
+        return { valid: false, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1], quat: [0, 0, 0, 1] };
+      }
+      const wx = cx / nc, wy = cy / nc, wz = cz / nc;
+      const vx = wy * uz - wz * uy;
+      const vy = wz * ux - wx * uz;
+      const vz = wx * uy - wy * ux;
+
+      const tr = ux + vy + wz;
+      let qx = 0, qy = 0, qz = 0, qw = 1;
+      if (tr > 0) {
+        const s = 2 * Math.sqrt(tr + 1);
+        qw = 0.25 * s; qx = (vz - wy) / s; qy = (wx - uz) / s; qz = (uy - vx) / s;
+      } else if (ux > vy && ux > wz) {
+        const s = 2 * Math.sqrt(Math.max(1e-24, 1 + ux - vy - wz));
+        qx = 0.25 * s; qy = (vx + uy) / s; qz = (wx + uz) / s; qw = (vz - wy) / s;
+      } else if (vy > wz) {
+        const s = 2 * Math.sqrt(Math.max(1e-24, 1 + vy - ux - wz));
+        qx = (vx + uy) / s; qy = 0.25 * s; qz = (wy + vz) / s; qw = (wx - uz) / s;
+      } else {
+        const s = 2 * Math.sqrt(Math.max(1e-24, 1 + wz - ux - vy));
+        qx = (wx + uz) / s; qy = (wy + vz) / s; qz = 0.25 * s; qw = (uy - vx) / s;
+      }
+      const qn = Math.hypot(qx, qy, qz, qw);
+      qx /= qn; qy /= qn; qz /= qn; qw /= qn;
+      if (qw < -1e-12 || (Math.abs(qw) <= 1e-12 && (Math.abs(qx) > 1e-12 ? qx < 0 : (Math.abs(qy) > 1e-12 ? qy < 0 : qz < 0)))) {
+        qx = -qx; qy = -qy; qz = -qz; qw = -qw;
+      }
+      return { valid: true, u: [ux, uy, uz], v: [vx, vy, vz], w: [wx, wy, wz], quat: [qx, qy, qz, qw] };
+    }
+
+    // Read only ModelProto.metadata_props (field 14). Skip tensors as opaque bytes.
+    function onnxMetadata(bytes) {
+      const metadata = new Map();
+      const text = new TextDecoder();
+      function fields(start, end, consume) {
+        let pos = start;
+        function varint() {
+          let value = 0, factor = 1;
+          for (let i = 0; i < 10 && pos < end; i++, factor *= 128) {
+            const b = bytes[pos++];
+            value += factor * (b & 127);
+            if (!(b & 128)) return value;
+          }
+          throw new Error("Invalid ONNX varint");
+        }
+        while (pos < end) {
+          const tag = varint();
+          switch (tag & 7) {
+            case 0: varint(); break;
+            case 1: pos += 8; break;
+            case 2: {
+              const size = varint();
+              if (size > end - pos) throw new Error("Truncated ONNX message");
+              consume(tag >>> 3, pos, pos + size);
+              pos += size;
+              break;
+            }
+            case 5: pos += 4; break;
+            default: throw new Error("Invalid ONNX wire type");
+          }
+          if (pos > end) throw new Error("Truncated ONNX field");
+        }
+      }
+      fields(0, bytes.length, (field, start, end) => {
+        if (field !== 14) return;
+        let key, value;
+        fields(start, end, (id, a, b) => {
+          if (id === 1) key = text.decode(bytes.subarray(a, b));
+          if (id === 2) value = text.decode(bytes.subarray(a, b));
+        });
+        if (metadata.has(key)) throw new Error("Duplicate ONNX metadata");
+        metadata.set(key, value);
+      });
+      return metadata;
+    }
+
+    function validateQuality(quality) {
+      if (quality == null) return null;
+      const { coefficients, vote_iou_threshold, flags } = quality;
+      if (!Array.isArray(coefficients) || coefficients.length !== 6 ||
+          !coefficients.every(v => Number.isFinite(v) && Number.isFinite(Math.fround(v))) ||
+          !Number.isInteger(flags) || flags < 0 || flags > 7 ||
+          !Number.isFinite(vote_iou_threshold) || vote_iou_threshold < 1e-6 || vote_iou_threshold > 1) {
+        throw new Error("Invalid quality calibration");
+      }
+      const b = coefficients.map(Math.fround);
+      if ((flags & 1) && !(b[1] > 0 && b[3] >= 0 && b[4] <= 0 && b[5] >= 0)) {
+        throw new Error("Non-monotone quality calibration");
+      }
+      return { coefficients: b, vote_iou_threshold: Math.fround(vote_iou_threshold), flags };
+    }
+
+    function applyO2oCapabilityGate(capable) {
+      activeO2oCapable = Boolean(capable);
+      const chk = document.getElementById("nmsFreeChk");
+      if (!activeO2oCapable) {
+        chk.checked = false;
+        chk.disabled = true;
+      } else {
+        chk.disabled = false;
+      }
+    }
+
+    async function loadModel(source, fallbackSource = null) {
+      const request = ++modelRequest;
+      const badge = document.getElementById("epBadge");
+      const providers = ("gpu" in navigator) ? ["webgpu", "wasm"] : ["wasm"];
+      let modelBuffer = source;
+      let detectedO2o = null, quality = null, hasCompanion = false, preview = false;
+      if (typeof source === "string") {
+        try {
+          const cfgUrl = source.replace(/[^/]+$/, "config.json");
+          const cfgResp = await fetch(cfgUrl, { cache: "no-store" });
+          if (cfgResp.ok) {
+            const cfgJson = await cfgResp.json();
+            preview = cfgJson.preview?.perception_labels === "before_visibility_blur_fix";
+            quality = cfgJson.quality_calibration ?? null;
+            hasCompanion = cfgJson.tier === "apex" && quality !== null;
+            if (typeof cfgJson.o2o_capable === "boolean") {
+              detectedO2o = cfgJson.o2o_capable;
+            }
+          }
+        } catch (_) {}
+        try {
+          const mResp = await fetch(source, { cache: "no-store" });
+          if (!mResp.ok) throw new Error(`HTTP ${mResp.status}`);
+          modelBuffer = await mResp.arrayBuffer();
+        } catch (err) {
+          if (request !== modelRequest) return;
+          if (fallbackSource) {
+            return loadModel(fallbackSource, null);
+          }
+          modelLoading = false;
+          console.warn("Default model not yet fetched:", err);
+          applyO2oCapabilityGate(false);
+          badge.textContent = "Load ./model/detector.onnx or pick a .onnx file";
+          return;
+        }
+      }
+      if (request !== modelRequest) return;
+      try {
+        const metadata = onnxMetadata(new Uint8Array(modelBuffer));
+        if (metadata.has("o2o_capable")) {
+          detectedO2o = metadata.get("o2o_capable") === "1";
+        }
+        if (metadata.has("quality_calibration")) {
+          if (detectedO2o !== false) throw new Error("Quality calibration requires O2M");
+          quality = JSON.parse(metadata.get("quality_calibration"));
+        }
+        quality = detectedO2o === false ? validateQuality(quality) : null;
+      } catch (err) {
+        if (request === modelRequest) modelLoading = false;
+        badge.textContent = "Invalid model metadata";
+        console.error(err);
+        return;
+      }
+      if (typeof ort === "undefined") {
+        if (request === modelRequest) modelLoading = false;
+        applyO2oCapabilityGate(false);
+        badge.textContent = "ORT-Web script not loaded";
+        document.getElementById("statsBox").textContent = "Error: ONNX Runtime Web failed to load";
+        return;
+      }
+      if (ort.env && ort.env.wasm && !window.crossOriginIsolated) {
+        ort.env.wasm.numThreads = 1;
+      }
+      badge.textContent = "Warming up WebGPU / WASM…";
+      modelLoading = true;
+      if (activeFramePromise) {
+        try { await activeFramePromise; } catch (_) {}
+      }
+      const probeInput = new Float32Array(1 * 3 * INPUT_SIZE * INPUT_SIZE);
+      for (let i = 0; i < probeInput.length; i++) {
+        probeInput[i] = ((i * 73 + (i >> 7) * 31) % 251) / 255.0;
+      }
+
+      let wasmSess = null;
+      let wasmRef = null;
+      try {
+        wasmSess = await ort.InferenceSession.create(modelBuffer, {
+          executionProviders: ["wasm"],
+          graphOptimizationLevel: "all",
+        });
+        const wasmFeed = {
+          [wasmSess.inputNames[0]]: new ort.Tensor("float32", probeInput, [1, 3, INPUT_SIZE, INPUT_SIZE]),
+        };
+        const wasmMap = await wasmSess.run(wasmFeed);
+        wasmRef = Float32Array.from(wasmMap[wasmSess.outputNames[0]].data);
+        let hasSignal = false;
+        for (let i = 0; i < wasmRef.length; i++) {
+          if (!Number.isFinite(wasmRef[i])) throw new Error(`Non-finite WASM output at ${i}`);
+          if (wasmRef[i] !== 0) hasSignal = true;
+        }
+        if (!hasSignal) throw new Error("All-zero WASM warmup output");
+      } catch (err) {
+        if (wasmSess) {
+          try { await wasmSess.release(); } catch (_) {}
+          wasmSess = null;
+        }
+        console.warn("WASM reference probe failed:", err);
+      }
+
+      let chosenSess = wasmSess;
+      let chosenEp = wasmSess ? "WASM" : null;
+      let parityRelL2 = 0;
+
+      if ("gpu" in navigator) {
+        let gpuSess = null;
+        try {
+          gpuSess = await ort.InferenceSession.create(modelBuffer, {
+            executionProviders: ["webgpu"],
+            graphOptimizationLevel: "all",
+          });
+          const gpuDevice = (ort.env && ort.env.webgpu) ? ort.env.webgpu.device : null;
+          if (gpuDevice && typeof gpuDevice.pushErrorScope === "function") {
+            gpuDevice.pushErrorScope("validation");
+          }
+          const gpuFeed = {
+            [gpuSess.inputNames[0]]: new ort.Tensor("float32", probeInput, [1, 3, INPUT_SIZE, INPUT_SIZE]),
+          };
+          const gpuMap = await gpuSess.run(gpuFeed);
+          if (gpuDevice && typeof gpuDevice.popErrorScope === "function") {
+            const gpuErr = await gpuDevice.popErrorScope();
+            if (gpuErr) {
+              throw new Error(`WebGPU validation error: ${gpuErr.message || gpuErr}`);
+            }
+          }
+          const gpuData = gpuMap[gpuSess.outputNames[0]].data;
+          let hasSignal = false;
+          let diffSq = 0, refSq = 0;
+          for (let i = 0; i < gpuData.length; i++) {
+            const g = gpuData[i];
+            if (!Number.isFinite(g)) throw new Error(`Non-finite WebGPU output at ${i}`);
+            if (g !== 0) hasSignal = true;
+            if (wasmRef) {
+              const d = g - wasmRef[i];
+              diffSq += d * d;
+              refSq += wasmRef[i] * wasmRef[i];
+            }
+          }
+          if (!hasSignal) throw new Error("All-zero WebGPU warmup output");
+          if (wasmRef) {
+            parityRelL2 = Math.sqrt(diffSq / Math.max(refSq, 1e-12));
+            if (!(parityRelL2 <= 0.02)) {
+              throw new Error(`WebGPU vs WASM parity mismatch (relL2=${parityRelL2.toFixed(4)} > 0.02)`);
+            }
+          }
+          chosenSess = gpuSess;
+          chosenEp = "WEBGPU";
+          if (wasmSess) {
+            try { await wasmSess.release(); } catch (_) {}
+            wasmSess = null;
+          }
+        } catch (err) {
+          if (gpuSess) {
+            try { await gpuSess.release(); } catch (_) {}
+          }
+          console.warn("WebGPU rejected by parity/warmup probe, using verified WASM:", err);
+        }
+      }
+
+      if (request !== modelRequest) {
+        if (chosenSess) {
+          try { await chosenSess.release(); } catch (_) {}
+        }
+        return;
+      }
+      if (!chosenSess || !chosenEp) {
+        modelLoading = false;
+        applyO2oCapabilityGate(false);
+        badge.textContent = "Load ./model/detector.onnx or pick a .onnx file";
+        return;
+      }
+      if (activeFramePromise) {
+        try { await activeFramePromise; } catch (_) {}
+      }
+      const prev = session;
+      session = chosenSess;
+      modelLoading = false;
+      if (prev && prev !== chosenSess) {
+        try { await prev.release(); } catch (_) {}
+      }
+      activeProvider = chosenEp;
+      activeQuality = quality;
+      document.getElementById("previewNote").hidden = !preview;
+      const branch = document.getElementById("branchBtn");
+      branch.hidden = !hasCompanion;
+      branch.textContent = detectedO2o ? "Load calibrated O2M" : "Load O2O";
+      branch.onclick = () => loadModel(detectedO2o ? "./model/detector-o2m.onnx" : "./model/detector.onnx");
+      applyO2oCapabilityGate(detectedO2o === true);
+      if (activeO2oCapable) {
+        document.getElementById("nmsFreeChk").checked = true;
+      }
+      const nmsFreeActive = Boolean(activeO2oCapable && document.getElementById("nmsFreeChk").checked);
+      const modeLabel = activeO2oCapable ? `O2O NMS-Free: ${nmsFreeActive ? "ON" : "OFF"}` : (activeQuality ? "Calibrated O2M" : "O2M NMS");
+      badge.textContent = `Active EP: ${activeProvider} (${modeLabel})`;
+      if (window.__bfDiag) {
+        window.__bfDiag({ event: "model_ready", source: String(source), ep: activeProvider, o2o: detectedO2o, cal: Boolean(activeQuality), relL2: parityRelL2 });
+      }
+      if (!streaming && lastImageSource) {
+        await runFrame(lastImageSource.el, lastImageSource.w, lastImageSource.h);
+      }
+      return true;
+    }
+
+    function letterboxToInput(sourceEl, srcW, srcH) {
+      const scale = Math.min(INPUT_SIZE / srcH, INPUT_SIZE / srcW);
+      const nw = Math.max(1, Math.min(INPUT_SIZE, Math.round(srcW * scale)));
+      const nh = Math.max(1, Math.min(INPUT_SIZE, Math.round(srcH * scale)));
+      const padL = Math.floor((INPUT_SIZE - nw) / 2);
+      const padT = Math.floor((INPUT_SIZE - nh) / 2);
+
+      preCtx.fillStyle = `rgb(${PAD_VALUE},${PAD_VALUE},${PAD_VALUE})`;
+      preCtx.fillRect(0, 0, INPUT_SIZE, INPUT_SIZE);
+      preCtx.drawImage(sourceEl, 0, 0, srcW, srcH, padL, padT, nw, nh);
+
+      const rgba = preCtx.getImageData(0, 0, INPUT_SIZE, INPUT_SIZE).data;
+      const plane = INPUT_SIZE * INPUT_SIZE;
+      const inv255 = 1.0 / 255.0;
+      for (let i = 0, p = 0; i < plane; i++, p += 4) {
+        inputBuffer[i] = rgba[p] * inv255;
+        inputBuffer[plane + i] = rgba[p + 1] * inv255;
+        inputBuffer[2 * plane + i] = rgba[p + 2] * inv255;
+      }
+      return { srcW, srcH, scale, padL, padT };
+    }
+
+    function decodePackedPerceptions(packed, totalCh, tf, scoreThresh, nmsFree, iouThresh = 0.45, o2oCapable = true, calibration = null) {
+      if (nmsFree && !o2oCapable) {
+        throw new Error("NMS-free decoding requires an o2o_capable=true model artifact");
+      }
+      if (!(tf.scale > 0) || !Number.isFinite(tf.scale)) {
+        throw new Error("Invalid letterbox scale");
+      }
+      const isOmni = (totalCh === 192);
+      const fields = isOmni ? 32 : 16;
+      const p4Offset = 4 * fields;
+      const p5Offset = 5 * fields;
+      const gh = GRID_SIZE, gw = GRID_SIZE, plane = gh * gw;
+      const f = Math.fround;
+      scoreThresh = f(scoreThresh);
+      iouThresh = f(iouThresh);
+      const pClamped = Math.min(Math.max(scoreThresh, 1e-7), 1 - 1e-7);
+      const logitThresh = f(Math.log(f(pClamped / f(1 - pClamped))));
+      const invScale = f(1 / f(tf.scale));
+      const cands = [];
+      let globalId = 0;
+
+      function emit(base, chStride, stride, gx, gy) {
+        const cid = globalId++;
+        const raw = packed[base];
+        if (!Number.isFinite(raw) || !(raw >= logitThresh)) return;
+        const exp = f(Math.exp(-Math.abs(raw)));
+        const score = f((raw >= 0 ? 1 : exp) / f(1 + exp));
+        if (score < scoreThresh) return;
+
+        const dl = packed[base + 1 * chStride];
+        const dt = packed[base + 2 * chStride];
+        const dr = packed[base + 3 * chStride];
+        const db = packed[base + 4 * chStride];
+        if (!Number.isFinite(dl) || !Number.isFinite(dt) || !Number.isFinite(dr) || !Number.isFinite(db)) return;
+
+        const cx = (gx + 0.5) * stride;
+        const cy = (gy + 0.5) * stride;
+        const rawX1 = f(f(f(cx - dl * stride) - f(tf.padL)) * invScale);
+        const rawY1 = f(f(f(cy - dt * stride) - f(tf.padT)) * invScale);
+        const rawX2 = f(f(f(cx + dr * stride) - f(tf.padL)) * invScale);
+        const rawY2 = f(f(f(cy + db * stride) - f(tf.padT)) * invScale);
+        if (!Number.isFinite(rawX1) || !Number.isFinite(rawY1) || !Number.isFinite(rawX2) || !Number.isFinite(rawY2)) return;
+
+        const x1 = Math.max(0, Math.min(tf.srcW, rawX1));
+        const y1 = Math.max(0, Math.min(tf.srcH, rawY1));
+        const x2 = Math.max(0, Math.min(tf.srcW, rawX2));
+        const y2 = Math.max(0, Math.min(tf.srcH, rawY2));
+        if (!(x2 > x1 && y2 > y1)) return;
+
+        const kps = new Float32Array(10);
+        for (let k = 0; k < 5; k++) {
+          const dx = packed[base + (5 + 2 * k) * chStride];
+          const dy = packed[base + (6 + 2 * k) * chStride];
+          if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
+          const kx = f(f(f(cx + dx * stride) - f(tf.padL)) * invScale);
+          const ky = f(f(f(cy + dy * stride) - f(tf.padT)) * invScale);
+          if (!Number.isFinite(kx) || !Number.isFinite(ky)) return;
+          kps[2 * k] = kx;
+          kps[2 * k + 1] = ky;
+        }
+        cands.push({ cid, base, chStride, stride, x1, y1, x2, y2, score, kps });
+      }
+
+      for (let y = 0; y < gh * 2; y++) {
+        const py = y >> 1, sy = (y & 1) << 1;
+        for (let x = 0; x < gw * 2; x++) {
+          const px = x >> 1, sub = sy + (x & 1);
+          emit(sub * plane + py * gw + px, 4 * plane, 8.0, x, y);
+        }
+      }
+      for (let y = 0; y < gh; y++) {
+        for (let x = 0; x < gw; x++) {
+          emit(p4Offset * plane + y * gw + x, plane, 16.0, x, y);
+        }
+      }
+      for (let y = 0; y < (gh >> 1); y++) {
+        for (let x = 0; x < (gw >> 1); x++) {
+          emit(p5Offset * plane + (y << 1) * gw + (x << 1), plane, 32.0, x, y);
+        }
+      }
+
+      // Deterministic (score descending, cid ascending) ordering matching C++17 CandidateBetter
+      cands.sort((a, b) => (b.score !== a.score) ? (b.score - a.score) : (a.cid - b.cid));
+      const active = cands.length > TOP_K_PRE_NMS ? cands.slice(0, TOP_K_PRE_NMS) : cands;
+      const selected = [];
+
+      function sourceScale(c, k) {
+        const raw = packed[c.base + (15 + k) * c.chStride];
+        return Number.isFinite(raw) ? c.stride * invScale * Math.exp(Math.max(-4, Math.min(4, raw))) : Infinity;
+      }
+      if (nmsFree) {
+        const limit = Math.min(active.length, MAX_DETECTIONS);
+        for (let i = 0; i < limit; i++) selected.push(active[i]);
+      } else {
+        const quality = validateQuality(calibration);
+        const flags = quality?.flags ?? 0;
+        const calibrate = flags & 1, voteBox = flags & 2, votePoints = isOmni && (flags & 4);
+        const sup = new Uint8Array(active.length);
+        const areas = Float32Array.from(active, c => f(c.x2 - c.x1) * f(c.y2 - c.y1));
+        const box = new Float64Array(4), pts = new Float64Array(10), pointWeight = new Float64Array(5);
+        for (let i = 0; i < active.length; i++) {
+          if (sup[i]) continue;
+          const a = active[i];
+          let support = 0, weight = 0;
+          box.fill(0); pts.fill(0); pointWeight.fill(0);
+          for (let j = flags ? 0 : i + 1; j < active.length; j++) {
+            if (!flags && sup[j]) continue;
+            const b = active[j];
+            const iw = f(Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1));
+            const ih = f(Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1));
+            if (iw <= 0 || ih <= 0) continue;
+            const inter = f(iw * ih);
+            const denom = f(f(areas[i] + areas[j]) - inter);
+            const iou = (i === j) ? 1 : (denom > 0 ? f(inter / denom) : 0);
+            if (j > i && iou > iouThresh) sup[j] = 1;
+            if (calibrate && i !== j && b.score >= f(0.15)) support += b.score * iou ** 4;
+            if (!(voteBox || votePoints) || iou < quality.vote_iou_threshold) continue;
+            if (voteBox) {
+              weight += b.score;
+              box[0] += b.score * b.x1; box[1] += b.score * b.y1;
+              box[2] += b.score * b.x2; box[3] += b.score * b.y2;
+            }
+            if (votePoints) {
+              for (let k = 0; k < 5; k++) {
+                const w = b.score / Math.max(sourceScale(b, k) ** 2, 1);
+                pointWeight[k] += w;
+                pts[2*k] += w * b.kps[2*k];
+                pts[2*k+1] += w * b.kps[2*k+1];
+              }
+            }
+          }
+          // Never mutate raw geometry or probabilities used by subsequent seeds.
+          const c = { ...a };
+          if (calibrate) {
+            const b = quality.coefficients;
+            const norm = f(tf.scale) * 640 / INPUT_SIZE;
+            const size = norm * Math.sqrt((a.x2 - a.x1) * (a.y2 - a.y1));
+            const safe = Math.max(size, 2);
+            let uncertainty = 0;
+            if (isOmni) for (let k = 0; k < 5; k++) uncertainty += sourceScale(a, k);
+            const z = b[0] + b[1] * packed[a.base] + b[2] * Math.log(safe / 28) +
+              b[3] * Math.min(size / 28, 1) ** 2 + b[4] * Math.min(uncertainty * norm / (5 * safe), 2) +
+              b[5] * Math.log1p(support);
+            c.score = f(0.01 + 0.989 * sigmoid(z));
+          }
+          if (weight > 0) {
+            c.x1 = f(box[0] / weight); c.y1 = f(box[1] / weight);
+            c.x2 = f(box[2] / weight); c.y2 = f(box[3] / weight);
+          }
+          if (votePoints) {
+            c.kps = a.kps.slice();
+            for (let k = 0; k < 5; k++) {
+              if (pointWeight[k] === 0) continue;
+              c.kps[2*k] = pts[2*k] / pointWeight[k];
+              c.kps[2*k+1] = pts[2*k+1] / pointWeight[k];
+            }
+          }
+          selected.push(c);
+        }
+        if (calibrate) selected.sort((a, b) => (b.score - a.score) || (a.cid - b.cid));
+        if (selected.length > MAX_DETECTIONS) selected.length = MAX_DETECTIONS;
+      }
+
+      // Lazy perception attribute decode ONLY for surviving detections
+      return selected.map((c) => {
+        if (!isOmni) {
+          return {
+            ...c,
+            isOmni: false,
+            scalePx: [0, 0, 0, 0, 0],
+            visibility: [1, 1, 1, 1, 1],
+            pose: { valid: false, u: [1, 0, 0], v: [0, 1, 0], w: [0, 0, 1] },
+            blurProb: 0,
+          };
+        }
+        const pxFactor = c.stride * invScale;
+        const scalePx = new Float32Array(5);
+        const visibility = new Float32Array(5);
+        for (let k = 0; k < 5; k++) {
+          const rs = packed[c.base + (15 + k) * c.chStride];
+          const sc = Number.isFinite(rs) ? f(pxFactor * f(Math.exp(Math.max(-4, Math.min(4, rs))))) : 0;
+          scalePx[k] = Number.isFinite(sc) ? sc : 0;
+          const rv = packed[c.base + (20 + k) * c.chStride];
+          visibility[k] = Number.isFinite(rv) ? sigmoid(rv) : 0;
+        }
+        const r6 = new Float64Array(6);
+        for (let r = 0; r < 6; r++) r6[r] = packed[c.base + (25 + r) * c.chStride];
+        const pose = decodeRot6dToAxesAndQuat(r6);
+        const rb = packed[c.base + 31 * c.chStride];
+        const blurProb = Number.isFinite(rb) ? sigmoid(rb) : 0;
+        return { ...c, isOmni: true, scalePx, visibility, pose, blurProb };
+      });
+    }
+
+    function draw3dPoseTriad(ctx, cx, cy, axisLen, pose, lineW) {
+      if (!pose.valid) return;
+      const axes = [
+        { vec: pose.u, color: "#ef4444" }, // X: Right
+        { vec: pose.v, color: "#22c55e" }, // Y: Down
+        { vec: pose.w, color: "#38bdf8" }, // Z: Forward (Nose)
+      ];
+      ctx.save();
+      ctx.lineWidth = Math.max(2, lineW * 1.15);
+      ctx.lineCap = "round";
+      for (const ax of axes) {
+        const ex = cx + ax.vec[0] * axisLen;
+        const ey = cy + ax.vec[1] * axisLen;
+        ctx.strokeStyle = ax.color;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(ex, ey);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    let snapCanvas = null;
+    let snapCtx = null;
+
+    async function runFrame(sourceEl, srcW, srcH) {
+      const request = sourceRequest;
+      const model = session;
+      const canvas = document.getElementById("viewCanvas");
+      const ctx = canvas.getContext("2d");
+      if (!session) {
+        if (canvas.width !== srcW || canvas.height !== srcH) {
+          canvas.width = srcW;
+          canvas.height = srcH;
+        }
+        ctx.drawImage(sourceEl, 0, 0, srcW, srcH);
+        const fontPx = Math.max(15, Math.round(srcW / 48));
+        ctx.save();
+        ctx.fillStyle = "rgba(11, 15, 23, 0.82)";
+        ctx.fillRect(16, 16, Math.min(srcW - 32, fontPx * 25), fontPx * 2.2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.font = `600 ${fontPx}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillText("Loading WebGPU / WASM engine & Omni-32 model…", 28, 16 + fontPx * 1.45);
+        ctx.restore();
+        document.getElementById("statsBox").textContent = "Loading engine & model…";
+        return;
+      }
+
+      if (!snapCanvas) {
+        snapCanvas = document.createElement("canvas");
+        snapCtx = snapCanvas.getContext("2d");
+      }
+      if (snapCanvas.width !== srcW || snapCanvas.height !== srcH) {
+        snapCanvas.width = srcW;
+        snapCanvas.height = srcH;
+      }
+      snapCtx.drawImage(sourceEl, 0, 0, srcW, srcH);
+
+      const t0 = performance.now();
+      const tf = letterboxToInput(snapCanvas, srcW, srcH);
+      const feed = { [session.inputNames[0]]: new ort.Tensor("float32", inputBuffer, [1, 3, INPUT_SIZE, INPUT_SIZE]) };
+      const outMap = await session.run(feed);
+      if (request !== sourceRequest || model !== session) return;
+      const outTensor = outMap[session.outputNames[0]];
+      activeChannels = outTensor.dims[1];
+      const thresh = parseFloat(document.getElementById("confSlider").value);
+      const nmsFree = Boolean(activeO2oCapable && document.getElementById("nmsFreeChk").checked);
+      const showAxes = document.getElementById("axesChk").checked;
+      const dets = decodePackedPerceptions(outTensor.data, activeChannels, tf, thresh, nmsFree, 0.45, activeO2oCapable, activeQuality);
+      const dt = performance.now() - t0;
+
+      // Atomic VSync presentation: never clear or overwrite viewCanvas across an await boundary.
+      if (canvas.width !== srcW || canvas.height !== srcH) {
+        canvas.width = srcW;
+        canvas.height = srcH;
+      }
+      ctx.drawImage(snapCanvas, 0, 0, srcW, srcH);
+
+      const lineW = Math.max(3, Math.round(srcW / 320));
+      const fontPx = Math.max(13, Math.round(srcW / 72));
+      for (const d of dets) {
+        const bw = d.x2 - d.x1;
+        const bh = d.y2 - d.y1;
+        const boxColor = (d.isOmni && d.blurProb >= 0.55) ? "#f59e0b" : "#38bdf8";
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineWidth = lineW + 2;
+        ctx.strokeStyle = "rgba(11, 15, 23, 0.75)";
+        ctx.strokeRect(d.x1, d.y1, bw, bh);
+        ctx.lineWidth = lineW;
+        ctx.strokeStyle = boxColor;
+        ctx.strokeRect(d.x1, d.y1, bw, bh);
+
+        const label = d.isOmni
+          ? `${(d.score * 100).toFixed(0)}%${d.blurProb >= 0.55 ? " BLUR" : ""}`
+          : `${(d.score * 100).toFixed(1)}%`;
+        ctx.font = `bold ${fontPx}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        const padX = 6, padY = 4;
+        const textW = ctx.measureText(label).width;
+        const pillH = fontPx + padY * 2;
+        const pillY = Math.max(0, d.y1 - pillH);
+        ctx.fillStyle = "rgba(11, 15, 23, 0.82)";
+        ctx.fillRect(d.x1, pillY, textW + padX * 2, pillH);
+        ctx.fillStyle = boxColor;
+        ctx.fillText(label, d.x1 + padX, pillY + fontPx + 1);
+        ctx.restore();
+
+        if (d.isOmni && showAxes) {
+          const noseX = d.kps[4], noseY = d.kps[5];
+          const originX = (noseX >= d.x1 && noseX <= d.x2) ? noseX : (d.x1 + 0.5 * bw);
+          const originY = (noseY >= d.y1 && noseY <= d.y2) ? noseY : (d.y1 + 0.5 * bh);
+          draw3dPoseTriad(ctx, originX, originY, Math.max(14, 0.45 * Math.min(bw, bh)), d.pose, lineW);
+        }
+
+        const baseR = Math.max(2.6, srcW / 320);
+        for (let k = 0; k < 5; k++) {
+          const px = d.kps[2 * k], py = d.kps[2 * k + 1];
+          const col = KPS_COLORS[k];
+          if (d.isOmni && showAxes && d.scalePx[k] > 0.5) {
+            ctx.save();
+            ctx.strokeStyle = col;
+            ctx.globalAlpha = 0.28;
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(px, py, Math.min(28, d.scalePx[k]), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          const visible = !d.isOmni || d.visibility[k] >= 0.5;
+          ctx.save();
+          if (visible) {
+            ctx.fillStyle = col;
+            ctx.setLineDash([]);
+            ctx.beginPath();
+            ctx.arc(px, py, baseR, 0, Math.PI * 2);
+            ctx.fill();
+          } else {
+            ctx.strokeStyle = col;
+            ctx.lineWidth = Math.max(1.5, lineW * 0.9);
+            ctx.setLineDash([3, 2]);
+            ctx.beginPath();
+            ctx.arc(px, py, baseR * 1.35, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      const profName = activeChannels === 192 ? "Omni-32 [1,192,40,40]" : "Core-16 [1,96,40,40]";
+      document.getElementById("statsBox").textContent =
+        `${activeProvider} | ${profName} | ${nmsFree ? "NMS-Free" : "NMS"} | ${dt.toFixed(1)} ms (${(1000 / Math.max(dt, 0.1)).toFixed(0)} FPS) | Faces: ${dets.length}`;
+      if (window.__bfDiag && !window.__bfFirstFrameLogged) {
+        window.__bfFirstFrameLogged = true;
+        window.__bfDiag({ event: "first_frame", ep: activeProvider, srcW, srcH, ms: Number(dt.toFixed(1)), faces: dets.length, topScore: dets[0] ? Number(dets[0].score.toFixed(4)) : null });
+      }
+    }
+
+      for (const id of ["confSlider", "nmsFreeChk", "axesChk"]) {
+      document.getElementById(id).addEventListener("input", () => {
+        document.getElementById("confVal").textContent = parseFloat(document.getElementById("confSlider").value).toFixed(2);
+        if (activeO2oCapable) {
+          const nmsFreeNow = document.getElementById("nmsFreeChk").checked;
+          document.getElementById("epBadge").textContent = `Active EP: ${activeProvider} (O2O NMS-Free: ${nmsFreeNow ? "ON" : "OFF"})`;
+        }
+        if (!streaming && lastImageSource) runFrame(lastImageSource.el, lastImageSource.w, lastImageSource.h);
+      });
+    }
+
+    document.getElementById("modelInput").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (f) await loadModel(await f.arrayBuffer());
+    });
+
+    function stopWebcam() {
+      streaming = false;
+      const video = document.getElementById("webcam");
+      if (video.srcObject) video.srcObject.getTracks().forEach((track) => track.stop());
+      video.srcObject = null;
+      document.getElementById("camBtn").textContent = "Start Webcam";
+    }
+
+    async function loadImage(urls) {
+      const request = ++sourceRequest;
+      stopWebcam();
+      const stats = document.getElementById("statsBox");
+      stats.textContent = "Loading image…";
+      for (const url of urls) {
+        const img = new Image();
+        img.src = url;
+        try {
+          await img.decode();
+        } catch {
+          if (request !== sourceRequest) return;
+          continue;
+        }
+        if (request !== sourceRequest) return;
+        lastImageSource = { el: img, w: img.naturalWidth, h: img.naturalHeight };
+        await runFrame(img, img.naturalWidth, img.naturalHeight);
+        if (!session) stats.textContent = "Waiting for model…";
+        return;
+      }
+      stats.textContent = "Could not load the image. Try another sample or upload an image.";
+    }
+
+    function loadSampleImage(name) {
+      return loadImage([`./samples/${name}`, `../docs/assets/${name}`]);
+    }
+
+    document.getElementById("samplePoseBtn").onclick = () => loadSampleImage("sample2.jpg");
+    document.getElementById("sampleCrowdBtn").onclick = () => loadSampleImage("sample1.jpg");
+    document.getElementById("imgInput").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const url = URL.createObjectURL(f);
+      try {
+        await loadImage([url]);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    });
+
+    document.getElementById("camBtn").addEventListener("click", async () => {
+      const request = ++sourceRequest;
+      const video = document.getElementById("webcam");
+      if (streaming) return stopWebcam();
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 } });
+      if (request !== sourceRequest) return stream.getTracks().forEach((track) => track.stop());
+      video.srcObject = stream;
+      await video.play();
+      if (request !== sourceRequest) return;
+      streaming = true;
+      lastImageSource = null;
+      document.getElementById("camBtn").textContent = "Stop Webcam";
+      async function loop() {
+        if (!streaming || request !== sourceRequest) return;
+        if (!modelLoading && video.videoWidth > 0 && video.videoHeight > 0) {
+          try {
+            activeFramePromise = runFrame(video, video.videoWidth, video.videoHeight);
+            await activeFramePromise;
+          } catch (err) {
+            console.error("Frame inference error:", err);
+          } finally {
+            activeFramePromise = null;
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+      requestAnimationFrame(loop);
+    });
+
+    loadModel("./model/detector-o2m.onnx", "./model/detector.onnx").then((loaded) => {
+      if (loaded && !streaming && !lastImageSource && sourceRequest === 0) {
+        return loadSampleImage("sample2.jpg");
+      }
+    });
+  </script>
+</body>
+</html>
